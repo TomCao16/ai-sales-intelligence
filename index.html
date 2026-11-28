@@ -670,6 +670,11 @@
           Lưu bài viết
         </button>
 
+        <button type="button" id="saveAndAnalyzePostButton"
+          style="padding:12px 22px;background:#168653;color:white;border:0;border-radius:8px;cursor:pointer">
+          ✦ Lưu và phân tích AI
+        </button>
+
         <button type="button" id="cancelPostEdit"
           style="padding:12px 22px;background:#e9edf3;color:#333;border:0;border-radius:8px;cursor:pointer">
           Làm mới
@@ -2002,6 +2007,81 @@
 
   document.getElementById("cancelPostEdit")
     .addEventListener("click", resetPostForm);
+
+  // Lưu bài viết mới và phân tích độc lập bằng Groq.
+  // Không thay đổi luồng lưu/chỉnh sửa bài viết thông thường.
+  document.getElementById("saveAndAnalyzePostButton")
+    .addEventListener("click", async () => {
+      if (!adminToken) {
+        postFormMessage.textContent =
+          "Vui lòng kết nối API trong mục Đối thủ cạnh tranh trước.";
+        return;
+      }
+
+      const editingId = document.getElementById("postId").value;
+      if (editingId) {
+        postFormMessage.textContent =
+          "Nút này dùng để thêm bài viết mới. Nếu đang sửa bài, hãy dùng nút Cập nhật bài viết.";
+        return;
+      }
+
+      const competitorId = Number(
+        document.getElementById("postCompetitor").value
+      );
+      const content = document.getElementById("postContent").value.trim();
+      const postUrl = document.getElementById("postUrl").value.trim();
+      const publishedAt = document.getElementById("postPublishedAt").value || null;
+      const imageUrls = document.getElementById("postImages").value
+        .split("\n")
+        .map(value => value.trim())
+        .filter(Boolean);
+
+      if (!competitorId || !content || !postUrl) {
+        postFormMessage.textContent =
+          "Vui lòng chọn đối thủ, nhập link bài viết Facebook và dán nội dung bài viết.";
+        return;
+      }
+
+      const button = document.getElementById("saveAndAnalyzePostButton");
+      const normalButton = document.getElementById("savePostButton");
+      button.disabled = true;
+      normalButton.disabled = true;
+      postFormMessage.textContent =
+        "Đang lưu bài viết vào D1 và gửi nội dung đến Groq để phân tích...";
+
+      try {
+        const result = await postApi("/api/posts/import-and-analyze", {
+          method: "POST",
+          body: JSON.stringify({
+            competitor_id: competitorId,
+            content,
+            post_url: postUrl,
+            published_at: publishedAt,
+            image_urls: imageUrls,
+            collection_method: "MANUAL"
+          })
+        });
+
+        const outcomeMessage = result.analysis_success
+          ? "Đã lưu bài viết #" + (result.data?.id || "") +
+            " và phân tích AI thành công. Kết quả đã được lưu vào lịch sử phân tích."
+          : "Bài viết đã được lưu vào D1, nhưng AI chưa phân tích xong. " +
+            (result.analysis_error || "Bạn có thể thử phân tích lại sau.");
+
+        resetPostForm();
+        postFormMessage.textContent = outcomeMessage;
+        await loadPosts();
+        if (typeof loadAnalysisHistory === "function") {
+          await loadAnalysisHistory();
+        }
+      } catch (error) {
+        postFormMessage.textContent =
+          "Không thể lưu và phân tích: " + error.message;
+      } finally {
+        button.disabled = false;
+        normalButton.disabled = false;
+      }
+    });
 
   postsList.addEventListener("click", async event => {
     const button = event.target.closest("button[data-action]");
